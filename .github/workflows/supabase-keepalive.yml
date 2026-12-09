@@ -1,0 +1,42 @@
+name: Supabase keep-alive
+
+# Backgammon's online play signs players in through a Supabase project on the Free plan,
+# which Supabase pauses after 7 days without activity. A paused project loses its DNS
+# record, so every online game in the app fails until someone resumes it by hand (that
+# happened in December 2026, during App Store review). One small read through the REST API
+# each day counts as activity and keeps the project awake.
+#
+# It reads public.keepalive: one row, readable by the anon role, nothing else in it. The key
+# is the app's publishable key (it ships inside the app), kept as a repository secret only so
+# it is not searchable here.
+#
+# GitHub turns off scheduled workflows in a public repository after 60 days with no
+# activity; the last step re-enables this one so the schedule never lapses.
+
+on:
+  schedule:
+    - cron: '23 5 * * *'
+  workflow_dispatch:
+
+permissions:
+  actions: write
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Read the keep-alive row
+        env:
+          KEY: ${{ secrets.SUPABASE_PUBLISHABLE_KEY }}
+        run: |
+          body=$(curl -sS --fail-with-body --retry 3 --retry-delay 20 \
+            -H "apikey: $KEY" \
+            "https://xrnwemnxkywnfsaspmtm.supabase.co/rest/v1/keepalive?select=id&limit=1")
+          echo "$body"
+          test "$body" = '[{"id":1}]'
+
+      - name: Keep this schedule enabled
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api -X PUT "repos/${{ github.repository }}/actions/workflows/supabase-keepalive.yml/enable"
